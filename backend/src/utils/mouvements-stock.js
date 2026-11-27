@@ -45,13 +45,16 @@ export async function rapportStock(organizationId, debut, fin) {
   const finPeriode = bornesFin(fin);
   const debutPeriode = bornesDebut(debut);
 
-  const { data: articles, error } = await supabase
+  const lireArticles = (colonnes) => supabase
     .from("articles")
-    .select("id, name, unit_price, cost_price, stock")
+    .select(colonnes)
     .eq("organization_id", organizationId)
     .eq("is_active", true)
     .not("stock", "is", null)
     .order("name", { ascending: true });
+  // seuil_alerte : ajouté par sql/SEUIL_ALERTE_STOCK.sql, lu sans lui tant qu'il manque
+  let { data: articles, error } = await lireArticles("id, name, unit_price, cost_price, stock, seuil_alerte");
+  if (error && /seuil_alerte/.test(error.message || "")) ({ data: articles, error } = await lireArticles("id, name, unit_price, cost_price, stock"));
   if (error) throw error;
 
   // Mouvements depuis le début de la période : suffisant pour reconstituer le stock de départ
@@ -82,8 +85,11 @@ export async function rapportStock(organizationId, debut, fin) {
     const ventesParJour = ventes / jours;
     const couverture = ventesParJour > 0 ? stockFin / ventesParJour : null;
 
+    // Seuil d'alerte choisi par le gérant : prime sur l'estimation par les ventes
+    const seuil = a.seuil_alerte === null || a.seuil_alerte === undefined ? null : Number(a.seuil_alerte);
     let statut;
     if (stockFin <= 0) statut = ventes > 0 ? "Rupture" : "Vide";
+    else if (seuil !== null && stockFin <= seuil) statut = "À commander";
     else if (ventes === 0) statut = "Stock dormant";
     else if (couverture < SEUIL_COMMANDE_JOURS) statut = "À commander";
     else statut = "OK";
@@ -91,7 +97,9 @@ export async function rapportStock(organizationId, debut, fin) {
     const cout = a.cost_price === null || a.cost_price === undefined ? null : Number(a.cost_price);
     const valeur = cout === null ? 0 : stockFin * cout;
     const besoin = ventesParJour * HORIZON_REAPPRO_JOURS;
-    const aCommander = Math.max(0, Math.ceil(besoin - Math.max(0, stockFin)));
+    // Au moins de quoi repasser au-dessus du seuil d'alerte, s'il est atteint
+    const auDessusDuSeuil = seuil !== null && stockFin <= seuil ? Math.floor(seuil - Math.max(0, stockFin)) + 1 : 0;
+    const aCommander = Math.max(0, Math.ceil(besoin - Math.max(0, stockFin)), auDessusDuSeuil);
 
     return {
       id: a.id,
@@ -106,6 +114,7 @@ export async function rapportStock(organizationId, debut, fin) {
       valeur,
       couvertureJours: couverture === null ? null : Math.round(couverture),
       statut,
+      seuilAlerte: seuil,
       besoin30Jours: Math.ceil(besoin),
       aCommander,
       coutEstime: cout === null ? null : aCommander * cout,

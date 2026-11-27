@@ -175,6 +175,17 @@
                                class="form-input rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-background-dark text-text-light dark:text-white placeholder:text-gray-400 dark:placeholder:text-gray-500 h-12 px-4 text-base">
                     </div>
 
+                    <!-- Seuil d'alerte : l'article est signalé « Stock bas » à ce niveau ou en dessous -->
+                    <div class="flex flex-col">
+                        <label class="text-sm font-medium pb-2" for="article-seuil">
+                            Seuil d'alerte stock bas <span class="text-text-light-muted dark:text-gray-400 font-normal">(facultatif)</span>
+                        </label>
+                        <input id="article-seuil" name="seuilAlerte" type="number" min="0" step="any" inputmode="decimal"
+                               placeholder="Ex : 5"
+                               class="form-input rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-background-dark text-text-light dark:text-white placeholder:text-gray-400 dark:placeholder:text-gray-500 h-12 px-4 text-base">
+                        <p class="mt-1 text-xs text-text-light-muted dark:text-gray-400">Prévenu quand il en reste autant ou moins.</p>
+                    </div>
+
                     <div class="flex flex-col">
                         <label class="text-sm font-medium pb-2" for="article-cost">
                             Coût d'achat unitaire (FCFA) <span class="text-text-light-muted dark:text-gray-400 font-normal">(facultatif)</span>
@@ -255,6 +266,7 @@
             const priceInput = document.getElementById("article-price");
             const stockInput = document.getElementById("article-stock");
             const costInput = document.getElementById("article-cost");
+            const seuilInput = document.getElementById("article-seuil");
             const fabriqueWrap = document.getElementById("article-fabrique-wrap");
             const fabriqueInput = document.getElementById("article-fabrique");
             // « Revendu / fabriqué » n'a de sens que pour une entreprise qui fait les deux
@@ -377,9 +389,17 @@
                         tdStock.className += " text-text-light-muted dark:text-gray-400";
                         tdStock.textContent = "Non suivi";
                     } else {
-                        // Rupture = 0, à signaler en rouge
-                        tdStock.className += a.stock <= 0 ? " text-red-600 font-semibold" : "";
+                        // Rupture = 0 en rouge ; au seuil d'alerte ou en dessous, « Stock bas » en orange
+                        const bas = a.stock > 0 && a.seuilAlerte !== null && a.seuilAlerte !== undefined && a.stock <= a.seuilAlerte;
+                        tdStock.className += a.stock <= 0 ? " text-red-600 font-semibold" : bas ? " text-orange-600 dark:text-orange-400 font-semibold" : "";
                         tdStock.textContent = String(a.stock);
+                        if (bas) {
+                            const pastille = document.createElement("span");
+                            pastille.className = "ml-2 inline-block rounded-full bg-orange-100 dark:bg-orange-900/40 px-2 py-0.5 text-xs font-bold text-orange-700 dark:text-orange-300";
+                            pastille.textContent = "Stock bas";
+                            tdStock.appendChild(pastille);
+                        }
+                        if (a.seuilAlerte !== null && a.seuilAlerte !== undefined) tdStock.title = `Alerte à ${a.seuilAlerte}`;
                     }
 
                     const tdActions = document.createElement("td");
@@ -405,6 +425,7 @@
                         { libelle: "Stock", action: onEditStock }
                     ];
                     if (a.stock !== null && a.stock !== undefined) {
+                        options.push({ libelle: "Seuil d'alerte", action: onEditSeuil });
                         options.push({ libelle: "Sortie de stock", action: onSortieStock });
                     }
                     if (modeDeux() && a.type !== "services") {
@@ -544,6 +565,33 @@
                 await refresh();
             }
 
+            /** Seuil d'alerte de stock bas. Vide = pas d'alerte. */
+            async function onEditSeuil(article) {
+                const actuel = article.seuilAlerte === null || article.seuilAlerte === undefined ? "" : String(article.seuilAlerte);
+                const saisie = window.prompt(
+                    `Seuil d'alerte pour "${article.name}" : vous êtes prévenu quand il en reste autant ou moins.\n(laisser vide pour ne pas être prévenu)`,
+                    actuel
+                );
+                if (saisie === null) return;
+
+                let valeur = null;
+                if (saisie.trim() !== "") {
+                    valeur = Number(String(saisie).replace(",", "."));
+                    if (!isFinite(valeur) || valeur < 0) {
+                        showMessage("Seuil invalide : saisissez un nombre positif, ou laissez vide.", "error");
+                        return;
+                    }
+                }
+
+                const res = await window.OGOUE.updateArticle(article.id, { seuilAlerte: valeur });
+                if (!res.ok) {
+                    showMessage(res.error, "error");
+                    return;
+                }
+                hideMessage();
+                await refresh();
+            }
+
             // Sortie de stock hors vente : abîmé, usage personnel, perte.
             // Le stock baisse et le motif apparaît dans l'état des stocks.
             function onSortieStock(article) {
@@ -661,6 +709,19 @@
                     return;
                 }
 
+                const seuilValue = seuilInput.value.trim();
+                const seuilAlerte = seuilValue === "" ? null : Number(seuilValue.replace(",", "."));
+                if (seuilAlerte !== null && (!isFinite(seuilAlerte) || seuilAlerte < 0)) {
+                    showMessage("Seuil d'alerte invalide : saisissez un nombre positif, ou laissez vide.", "error");
+                    return;
+                }
+                // Sans stock suivi, l'alerte ne se déclencherait jamais
+                if (seuilAlerte !== null && stock === null) {
+                    showMessage("Indiquez le stock disponible pour être prévenu quand il devient bas.", "error");
+                    stockInput.focus();
+                    return;
+                }
+
                 const prixLibre = !!prixLibreInput?.checked;
                 const prix = prixLibre ? 0 : Number(priceInput.value || 0);
                 if (!prixLibre && !(prix > 0)) {
@@ -676,6 +737,7 @@
                     unitPrice: prix,
                     stock: stock,
                     costPrice: costPrice,
+                    seuilAlerte: seuilAlerte,
                     ...(modeDeux() && typeInput.value === "produits" ? { fabrique: fabriqueInput.value === "oui" } : {})
                 });
                 submitBtn.disabled = false;
@@ -690,6 +752,7 @@
                 priceInput.value = "0";
                 if (prixLibreInput) { prixLibreInput.checked = false; priceInput.disabled = false; }
                 stockInput.value = "";
+                seuilInput.value = "";
                 costInput.value = "";
                 nameInput.focus();
                 await refresh();

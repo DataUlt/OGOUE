@@ -4,9 +4,9 @@
 // ============================================================
 // Source unique des tutoriels affiches une fois connecte. Pour
 // ajouter un tutoriel : une ligne dans TUTORIELS, rien d'autre.
-// Un tutoriel est soit une capsule animee (capsule : fichier de
-// /capsules/, les memes que sur la page d'accueil), soit une video
-// YouTube (video : identifiant) tant qu'il n'existe pas de capsule.
+// Chaque tutoriel est une capsule animee (capsule : fichier de
+// /capsules/, les memes que sur la page d'accueil). Plus aucune video
+// YouTube depuis novembre 2026.
 //
 // Ce script fait trois choses :
 //   1. il ajoute le lien « Aide » au menu du gerant (a cote de
@@ -14,10 +14,6 @@
 //   2. il branche les boutons [data-tuto="<cle>"] sur une fenetre
 //      qui lit le tutoriel sans quitter la page ;
 //   3. il remplit la grille [data-aide-grille] de module_aide.html.
-//
-// Les videos avancees sont « non repertoriees » sur YouTube : elles
-// n'apparaissent ni dans les recherches ni sur la chaine, mais
-// quiconque a le lien peut les voir. Ce n'est pas un verrou.
 // ============================================================
 
 (function () {
@@ -54,7 +50,7 @@
     },
     {
       cle: "depense",
-      video: "xTYq4v3kthE",
+      capsule: "capsule-6-enregistrer-une-depense.html",
       titre: "Enregistrez une dépense",
       description: "Notez une dépense, sa catégorie et son justificatif.",
       page: "module_depenses.html",
@@ -69,30 +65,14 @@
     return null;
   }
 
-  function vignette(video) {
-    return "https://i.ytimg.com/vi/" + video + "/hqdefault.jpg";
-  }
-
   // Capsule : page de /capsules/ ; sa hauteur suit le message qu'elle
   // envoie (plus haute sur telephone, texte au-dessus de la maquette).
-  // youtube-nocookie : pas de cookie de suivi tant que la video n'est
-  // pas lancee, comme sur la page d'accueil.
-  function creerLecteur(tuto, autoplay) {
+  function creerLecteur(tuto) {
     var iframe = document.createElement("iframe");
-    if (tuto.capsule) {
-      iframe.src = "/capsules/" + tuto.capsule;
-      iframe.title = tuto.titre;
-      iframe.className = "block w-full border-0";
-      iframe.style.aspectRatio = "16 / 11";
-      return iframe;
-    }
-    iframe.src = "https://www.youtube-nocookie.com/embed/" + tuto.video +
-      "?rel=0" + (autoplay ? "&autoplay=1" : "");
+    iframe.src = "/capsules/" + tuto.capsule;
     iframe.title = tuto.titre;
-    iframe.allow = "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share";
-    iframe.allowFullscreen = true;
-    iframe.referrerPolicy = "strict-origin-when-cross-origin";
-    iframe.className = "absolute inset-0 w-full h-full";
+    iframe.className = "block w-full border-0";
+    iframe.style.aspectRatio = "16 / 11";
     return iframe;
   }
 
@@ -179,14 +159,14 @@
     if (!fenetre) construireFenetre();
     fenetre.querySelector("[data-aide-titre]").textContent = tuto.titre;
     var cadre = fenetre.querySelector("[data-aide-cadre]");
-    cadre.className = tuto.capsule ? "max-h-[80vh] overflow-y-auto" : "relative aspect-video overflow-hidden rounded-xl bg-black shadow-2xl";
-    cadre.replaceChildren(creerLecteur(tuto, true));
+    cadre.className = "max-h-[80vh] overflow-y-auto";
+    cadre.replaceChildren(creerLecteur(tuto));
     fenetre.classList.remove("hidden");
     fenetre.classList.add("flex");
     document.body.style.overflow = "hidden";
   }
 
-  // Vider le cadre arrete la video ou la capsule : sans cela elle continue.
+  // Vider le cadre arrete la capsule : sans cela elle continue.
   function fermer() {
     fenetre.querySelector("[data-aide-cadre]").replaceChildren();
     fenetre.classList.add("hidden");
@@ -219,14 +199,11 @@
       var lancer = document.createElement("button");
       lancer.type = "button";
       lancer.className = "group absolute inset-0 w-full h-full";
-      lancer.setAttribute("aria-label", (tuto.capsule ? "Lancer le tutoriel : " : "Lire la vidéo : ") + tuto.titre);
-      lancer.innerHTML = (tuto.capsule
-        ? '<span class="absolute inset-0 flex flex-col justify-end gap-1 p-5 text-left" style="background:#0B2A5B">' +
-            '<span class="text-xs font-bold tracking-wide" style="color:#62D7EC">Tutoriel animé</span>' +
-          "</span>"
-        : '<img src="' + vignette(tuto.video) + '" alt="" loading="lazy" ' +
-            'class="absolute inset-0 w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.02]">' +
-          '<span class="absolute inset-0 bg-black/20 group-hover:bg-black/10 transition-colors"></span>') +
+      lancer.setAttribute("aria-label", "Lancer le tutoriel : " + tuto.titre);
+      lancer.innerHTML =
+        '<span class="absolute inset-0 flex flex-col justify-end gap-1 p-5 text-left" style="background:#0B2A5B">' +
+          '<span class="text-xs font-bold tracking-wide" style="color:#62D7EC">Tutoriel animé</span>' +
+        "</span>" +
         '<span class="absolute inset-0 flex items-center justify-center">' +
           '<span class="flex items-center justify-center size-16 rounded-full bg-primary text-white shadow-xl transition-transform group-hover:scale-110">' +
             '<span class="material-symbols-outlined text-4xl" style="font-variation-settings:\'FILL\' 1">play_arrow</span>' +
@@ -234,10 +211,7 @@
         "</span>";
       // Capsule : lue en grand dans la fenetre (dans une demi-colonne,
       // elle passerait en format telephone)
-      lancer.addEventListener("click", function () {
-        if (tuto.capsule) ouvrir(tuto);
-        else cadre.replaceChildren(creerLecteur(tuto, true));
-      });
+      lancer.addEventListener("click", function () { ouvrir(tuto); });
       cadre.appendChild(lancer);
 
       var texte = document.createElement("div");

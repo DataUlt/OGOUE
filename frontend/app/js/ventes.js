@@ -1849,7 +1849,10 @@
       // Sans prix au catalogue : « prix libre », on le tape à chaque vente
       const bloque = reste !== null && reste <= 0;
       const l = ligneDe(a);
+      // Au seuil d'alerte ou en dessous : « Stock bas » en orange
+      const bas = reste !== null && reste > 0 && a.seuilAlerte !== null && a.seuilAlerte !== undefined && reste <= Number(a.seuilAlerte);
       const sousTitre = reste !== null && reste <= 0 ? "Rupture de stock"
+        : bas ? `<span class="font-semibold text-orange-600 dark:text-orange-400">Stock bas : ${reste}</span>`
         : reste !== null ? `Stock : ${reste}` : "";
       return `<button type="button" data-carte-article="${echapperHtml(a.id)}" ${bloque ? "disabled" : ""}
         class="relative text-left min-h-[80px] sm:min-h-[104px] rounded-2xl border-2 p-3 sm:p-4 flex flex-col justify-between gap-1 sm:gap-2 transition active:scale-95 touch-manipulation select-none
@@ -2346,7 +2349,6 @@
     const DELAI_REGROUPEMENT_MS = 700; // pause qui clôt une série d'appuis sur une carte
     const enAttente = [];      // ventes en cours de saisie ou d'envoi : { article, quantite, minuterie }
     const enCours = {};        // série d'appuis encore ouverte, par article
-    const envoyes = {};        // ventes enregistrées pendant la session, par article
     let session = { nombre: 0, total: 0 };
     let chaine = Promise.resolve();
     let rafraichir = null;
@@ -2404,10 +2406,14 @@
       const prix = Number(a.unitPrice) || 0;
       const reste = suiviStock(a) ? Number(a.stock) - attenteDe(a) : null;
       const bloque = reste !== null && reste <= 0;
-      const n = (envoyes[a.id] || 0) + attenteDe(a);
+      // Unités de la vente en cours de saisie ou d'envoi : le badge disparaît une fois enregistrée
+      const n = attenteDe(a);
       const ouvert = libreOuvert && libreOuvert.id === a.id;
+      // Au seuil d'alerte ou en dessous : « Stock bas » en orange
+      const bas = reste !== null && reste > 0 && a.seuilAlerte !== null && a.seuilAlerte !== undefined && reste <= Number(a.seuilAlerte);
       const sousTitre = reste !== null && reste <= 0
         ? "Rupture de stock"
+        : bas ? `<span class="font-semibold text-orange-600 dark:text-orange-400">Stock bas : ${reste}</span>`
         : reste !== null ? `Stock : ${reste}` : prix <= 0 ? "Touchez puis tapez le prix" : "";
       return `<button type="button" data-rush-article="${echapperHtml(a.id)}" ${bloque ? "disabled" : ""}
         class="relative text-left min-h-[80px] sm:min-h-[104px] rounded-2xl border-2 p-3 sm:p-4 flex flex-col justify-between gap-1 sm:gap-2 transition active:scale-95 touch-manipulation select-none
@@ -2469,7 +2475,6 @@
         });
         if (resultat && p.paiement === "credit") creditsClients.apresVente({ client_nom: p.client });
         if (resultat) {
-          envoyes[article.id] = (envoyes[article.id] || 0) + quantite;
           session.nombre += 1;
           session.total += montant;
           if (suiviStock(article)) article.stock = Number(article.stock) - quantite;

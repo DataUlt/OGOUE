@@ -221,21 +221,6 @@
   </div>
 
   <script>
-    // Tutoriels : la vignette laisse place au lecteur YouTube au clic.
-    // youtube-nocookie : pas de cookie de suivi tant que la vidéo n'est pas lancée.
-    document.querySelectorAll('[data-video]').forEach(function (cadre) {
-      cadre.querySelector('button')?.addEventListener('click', function () {
-        const iframe = document.createElement('iframe');
-        iframe.src = 'https://www.youtube-nocookie.com/embed/' + cadre.dataset.video + '?autoplay=1&rel=0';
-        iframe.title = cadre.dataset.titre || 'Tutoriel OGOUE';
-        iframe.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share';
-        iframe.allowFullscreen = true;
-        iframe.referrerPolicy = 'strict-origin-when-cross-origin';
-        iframe.className = 'absolute inset-0 w-full h-full';
-        cadre.replaceChildren(iframe);
-      });
-    });
-
     // Mobile menu
     const btn = document.getElementById("mobileBtn");
     const menu = document.getElementById("mobileMenu");

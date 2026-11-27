@@ -26,6 +26,8 @@ const createSchema = z.object({
   // Produit fabriqué par l'entreprise (sinon revendu tel quel). Ne compte que
   // pour une entreprise qui fait les deux (compte de résultat SYSCOHADA).
   fabrique: z.boolean().nullable().optional(),
+  // Seuil d'alerte de stock bas, facultatif : vide = pas d'alerte
+  seuilAlerte: stockSchema.optional(),
 });
 
 const updateSchema = z.object({
@@ -35,16 +37,25 @@ const updateSchema = z.object({
   costPrice: stockSchema.optional(),
   stock: stockSchema.optional(),
   fabrique: z.boolean().nullable().optional(),
+  seuilAlerte: stockSchema.optional(),
 });
 
-// Colonne « fabrique » ajoutée par sql/MODE_ACTIVITE.sql : tant qu'elle manque,
-// on lit et on écrit sans elle.
+// Colonnes ajoutées par des migrations (sql/MODE_ACTIVITE.sql,
+// sql/SEUIL_ALERTE_STOCK.sql) : tant que l'une manque en base, on lit et on
+// écrit sans elle plutôt que de casser le catalogue.
 const COLONNES = "id, name, type, unit_price, cost_price, stock, created_at";
-const sansFabrique = (error) => /fabrique/i.test(error?.message || "");
-async function avecRepliFabrique(requete) {
-  let r = await requete(COLONNES + ", fabrique", true);
-  if (r.error && sansFabrique(r.error)) r = await requete(COLONNES, false);
-  return r;
+const OPTIONNELLES = ["fabrique", "seuil_alerte"];
+async function avecRepli(requete) {
+  const absentes = new Set();
+  // Retire d'une ligne à écrire les colonnes absentes de la base
+  const garder = (ligne) => Object.fromEntries(Object.entries(ligne).filter(([k]) => !absentes.has(k)));
+  for (;;) {
+    const colonnes = [COLONNES, ...OPTIONNELLES.filter((c) => !absentes.has(c))].join(", ");
+    const r = await requete(colonnes, garder);
+    const manquante = r.error && OPTIONNELLES.find((c) => !absentes.has(c) && (r.error.message || "").includes(c));
+    if (!manquante) return r;
+    absentes.add(manquante);
+  }
 }
 
 // Plusieurs articles d'un coup, pour l'etape de configuration
@@ -63,6 +74,8 @@ function transform(row) {
     stock: row.stock === null || row.stock === undefined ? null : Number(row.stock),
     costPrice: row.cost_price === null || row.cost_price === undefined ? null : Number(row.cost_price),
     fabrique: row.fabrique === true,
+    // null = pas d'alerte de stock bas
+    seuilAlerte: row.seuil_alerte === null || row.seuil_alerte === undefined ? null : Number(row.seuil_alerte),
     createdAt: row.created_at,
   };
 }
@@ -74,7 +87,7 @@ export async function listArticles(req, res) {
   try {
     const organizationId = req.user.organizationId;
 
-    const { data, error } = await avecRepliFabrique((colonnes) => supabase
+    const { data, error } = await avecRepli((colonnes) => supabase
       .from("articles")
       .select(colonnes)
       .eq("organization_id", organizationId)
@@ -113,10 +126,12 @@ export async function createArticle(req, res) {
       stock: data.stock ?? null,
       cost_price: data.costPrice ?? null,
       created_by: req.user.userId || req.user.sub || req.user.id,
+      fabrique: data.fabrique ?? null,
+      seuil_alerte: data.seuilAlerte ?? null,
     };
-    const { data: row, error } = await avecRepliFabrique((colonnes, avecChamp) => supabase
+    const { data: row, error } = await avecRepli((colonnes, garder) => supabase
       .from("articles")
-      .insert(avecChamp ? { ...ligne, fabrique: data.fabrique ?? null } : ligne)
+      .insert(garder(ligne))
       .select(colonnes)
       .single());
 
@@ -178,6 +193,7 @@ export async function createArticlesBulk(req, res) {
         cost_price: a.costPrice ?? null,
         created_by: createdBy,
         fabrique: a.fabrique ?? null,
+        seuil_alerte: a.seuilAlerte ?? null,
       });
     }
 
@@ -187,10 +203,8 @@ export async function createArticlesBulk(req, res) {
     // Insertion ligne par ligne : un nom deja present dans le catalogue
     // ne doit pas annuler les autres.
     for (const row of rows) {
-      const { data, error } = await avecRepliFabrique((colonnes, avecChamp) => {
-        const { fabrique, ...sans } = row;
-        return supabase.from("articles").insert(avecChamp ? row : sans).select(colonnes).single();
-      });
+      const { data, error } = await avecRepli((colonnes, garder) =>
+        supabase.from("articles").insert(garder(row)).select(colonnes).single());
 
       if (error) {
         if (error.code === UNIQUE_VIOLATION) {
@@ -240,10 +254,12 @@ export async function updateArticle(req, res) {
     if (data.unitPrice !== undefined) payload.unit_price = data.unitPrice;
     if (data.stock !== undefined) payload.stock = data.stock;
     if (data.costPrice !== undefined) payload.cost_price = data.costPrice;
+    if (data.fabrique !== undefined) payload.fabrique = data.fabrique;
+    if (data.seuilAlerte !== undefined) payload.seuil_alerte = data.seuilAlerte;
 
-    const { data: row, error } = await avecRepliFabrique((colonnes, avecChamp) => supabase
+    const { data: row, error } = await avecRepli((colonnes, garder) => supabase
       .from("articles")
-      .update(avecChamp && data.fabrique !== undefined ? { ...payload, fabrique: data.fabrique } : payload)
+      .update(garder(payload))
       .eq("id", id)
       .eq("organization_id", organizationId)
       .eq("is_active", true)

@@ -693,11 +693,11 @@ async function getRapportStock(debut, fin) {
  * Ajoute un article au catalogue
  * @returns {Promise<{ok: boolean, status: number, article: Object|null, error: string|null}>}
  */
-async function addArticle({ name, type = "produits", unitPrice = 0, stock = null, costPrice = null, fabrique }) {
+async function addArticle({ name, type = "produits", unitPrice = 0, stock = null, costPrice = null, fabrique, seuilAlerte = null }) {
   try {
     const { ok, status, data } = await articlesRequest("", {
       method: "POST",
-      body: JSON.stringify({ name, type, unitPrice, stock, costPrice, ...(fabrique !== undefined ? { fabrique } : {}) })
+      body: JSON.stringify({ name, type, unitPrice, stock, costPrice, seuilAlerte, ...(fabrique !== undefined ? { fabrique } : {}) })
     });
     return {
       ok,
